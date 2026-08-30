@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Image Cleaner — Bulk Watermark / Logo Remover</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1f232d; --border:#2a2f3a;
+    --text:#e9ebf1; --muted:#9aa1b2; --accent:#6c8cff; --accent2:#3ecf8e; --danger:#ff6b6b;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:'Segoe UI',system-ui,Arial,sans-serif; background:var(--bg); color:var(--text); min-height:100vh;}
+  header{padding:22px 28px 14px; border-bottom:1px solid var(--border);}
+  header h1{margin:0; font-size:20px;}
+  header p{margin:6px 0 0; color:var(--muted); font-size:13.5px;}
+  .tabs{display:flex; gap:8px; padding:16px 28px 0; max-width:1300px; margin:0 auto;}
+  .tab{
+    padding:9px 18px; border-radius:8px 8px 0 0; background:var(--panel2); color:var(--muted);
+    cursor:pointer; font-size:13.5px; border:1px solid var(--border); border-bottom:none;
+  }
+  .tab.active{background:var(--panel); color:var(--text); font-weight:600;}
+  .wrap{max-width:1300px; margin:0 auto; padding:0 28px 40px;}
+  .stage{display:none; background:var(--panel); border:1px solid var(--border); border-radius:0 12px 12px 12px; padding:20px;}
+  .stage.active{display:grid; grid-template-columns:300px 1fr; gap:18px;}
+  @media (max-width:850px){ .stage.active{grid-template-columns:1fr;} }
+  .panel{background:var(--panel2); border:1px solid var(--border); border-radius:14px; padding:18px;}
+  .panel h3{margin:0 0 12px; font-size:14px; color:var(--muted); text-transform:uppercase; letter-spacing:.6px;}
+  .drop{border:1.5px dashed var(--border); border-radius:10px; padding:22px 14px; text-align:center; color:var(--muted); cursor:pointer; font-size:13.5px;}
+  .drop:hover{border-color:var(--accent); color:var(--text);}
+  input[type=file]{display:none;}
+  .row{margin-top:16px;}
+  .row label{display:flex; justify-content:space-between; font-size:13px; color:var(--muted); margin-bottom:6px;}
+  .row label span.val{color:var(--accent); font-weight:600;}
+  input[type=range]{width:100%; accent-color:var(--accent);}
+  .btns{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;}
+  button{background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 14px; font-size:13px; cursor:pointer;}
+  button:hover{border-color:var(--accent);}
+  button.primary{background:var(--accent); border-color:var(--accent); color:#0b0d12; font-weight:600;}
+  button.good{background:var(--accent2); border-color:var(--accent2); color:#0b0d12; font-weight:600;}
+  button.warn{background:transparent; border-color:var(--danger); color:var(--danger);}
+  button:disabled{opacity:.4; cursor:not-allowed;}
+  select{width:100%; background:var(--panel); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:13px;}
+  .hint{font-size:12px; color:var(--muted); margin-top:10px; line-height:1.5;}
+  .saved-badge{
+    display:inline-flex; align-items:center; gap:5px; background:rgba(62,207,142,.12); color:var(--accent2);
+    border:1px solid rgba(62,207,142,.4); border-radius:20px; padding:4px 10px; font-size:11.5px; margin-top:8px;
+  }
+  .canvas-area{background:var(--panel); border-radius:12px; padding:14px; display:flex; flex-direction:column; align-items:center; min-height:420px;}
+  .canvas-scroll{max-width:100%; overflow:auto; border-radius:8px;}
+  canvas{max-width:100%; display:block; cursor:crosshair; background:repeating-conic-gradient(#2a2f3a 0% 25%, #232733 0% 50%) 50% / 18px 18px; border-radius:6px;}
+  .placeholder{color:var(--muted); text-align:center; padding:60px 20px; font-size:14px;}
+  .boxlist{max-height:110px; overflow:auto; margin-top:8px;}
+  .boxitem{display:flex; justify-content:space-between; align-items:center; background:var(--panel); border:1px solid var(--border); border-radius:8px; padding:6px 10px; font-size:12.5px; margin-bottom:6px;}
+  .boxitem button{padding:3px 8px; font-size:11px;}
+
+  /* bulk grid */
+  .bulk-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px; width:100%;}
+  .bulk-item{background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:8px; text-align:center;}
+  .bulk-item canvas{width:100%; height:auto; border-radius:6px;}
+  .bulk-item .name{font-size:10.5px; color:var(--muted); margin-top:6px; word-break:break-all;}
+  .toppanel{width:100%; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px;}
+  .toppanel .info{font-size:13px; color:var(--muted);}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🧼 Image Cleaner — Bulk Watermark / Logo Remover</h1>
+  <p>Pehle ek image par settings set karo (crop + logo cover), "Save as Default" dabao, phir Bulk tab me saari images ek saath clean karke ZIP me download karo.</p>
+</header>
+
+<div class="tabs">
+  <div class="tab active" data-tab="setup">1️⃣ Setup Settings</div>
+  <div class="tab" data-tab="bulk">2️⃣ Bulk Process</div>
+</div>
+
+<div class="wrap">
+
+  <!-- SETUP STAGE -->
+  <div class="stage active" id="stage-setup">
+    <div class="panel">
+      <h3>Sample Image</h3>
+      <div class="drop" id="dropZone">📁 Ek sample image upload karo settings set karne ke liye</div>
+      <input type="file" id="fileInput" accept="image/*">
+
+      <div class="row" style="margin-top:22px;">
+        <h3 style="margin-bottom:8px;">Crop (%)</h3>
+        <label>Bottom <span class="val" id="bottomVal">0%</span></label>
+        <input type="range" id="bottomSlider" min="0" max="35" value="0" step="0.5">
+      </div>
+      <div class="row">
+        <label>Top <span class="val" id="topVal">0%</span></label>
+        <input type="range" id="topSlider" min="0" max="20" value="0" step="0.5">
+      </div>
+      <div class="row">
+        <label>Left <span class="val" id="leftVal">0%</span></label>
+        <input type="range" id="leftSlider" min="0" max="20" value="0" step="0.5">
+      </div>
+      <div class="row">
+        <label>Right <span class="val" id="rightVal">0%</span></label>
+        <input type="range" id="rightSlider" min="0" max="20" value="0" step="0.5">
+      </div>
+
+      <div class="row">
+        <h3 style="margin-bottom:8px;">Logo/Text Cover Box</h3>
+        <div class="hint" style="margin-top:0;">Canvas par drag karke box banao. Position % me save hoti hai, isliye alag size ki saari images par sahi jagah apply hogi.</div>
+        <select id="fillMode" style="margin-top:10px;">
+          <option value="white">White Fill</option>
+          <option value="black">Black Fill</option>
+          <option value="blur">Blur (surrounding se)</option>
+          <option value="sample">Auto Color Match</option>
+        </select>
+        <div class="boxlist" id="boxList"></div>
+        <div class="btns">
+          <button id="undoBox" class="warn">Undo Last</button>
+          <button id="clearBoxes" class="warn">Clear All</button>
+        </div>
+      </div>
+
+      <div class="btns" style="margin-top:20px;">
+        <button id="saveDefaultBtn" class="good">💾 Save as Default</button>
+        <button id="resetBtn" class="warn">🔄 Reset</button>
+      </div>
+      <div id="savedBadge" style="display:none;" class="saved-badge">✓ Default settings saved — ab sab bulk images par auto-apply hongi</div>
+    </div>
+
+    <div class="canvas-area">
+      <div id="placeholder" class="placeholder">👆 Sample image upload karo, settings adjust karo, phir "Save as Default" dabao</div>
+      <div class="canvas-scroll"><canvas id="canvas" style="display:none;"></canvas></div>
+    </div>
+  </div>
+
+  <!-- BULK STAGE -->
+  <div class="stage" id="stage-bulk">
+    <div class="panel" style="grid-column:1/-1; max-width:100%;">
+      <div class="toppanel">
+        <div>
+          <div class="drop" id="bulkDropZone" style="display:inline-block; padding:12px 20px;">📁 Bulk Images Select Karo (multiple)</div>
+          <input type="file" id="bulkInput" accept="image/*" multiple>
+        </div>
+        <div class="info" id="bulkInfo">Koi image select nahi ki gayi</div>
+        <div class="btns">
+          <button id="processBulkBtn" class="primary">⚙️ Process All</button>
+          <button id="downloadZipBtn" class="good" disabled>⬇️ Download All (ZIP)</button>
+          <button id="clearBulkBtn" class="warn">🗑️ Clear</button>
+        </div>
+      </div>
+      <div class="bulk-grid" id="bulkGrid"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ---------- TAB SWITCHING ---------- */
+document.querySelectorAll('.tab').forEach(t=>{
+  t.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    document.querySelectorAll('.stage').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    document.getElementById('stage-'+t.dataset.tab).classList.add('active');
+  });
+});
+
+/* ---------- SETUP STAGE (same logic as before, but boxes stored as % coords) ---------- */
+const fileInput = document.getElementById('fileInput');
+const dropZone = document.getElementById('dropZone');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const placeholder = document.getElementById('placeholder');
+const bottomSlider = document.getElementById('bottomSlider');
+const topSlider = document.getElementById('topSlider');
+const leftSlider = document.getElementById('leftSlider');
+const rightSlider = document.getElementById('rightSlider');
+const bottomVal = document.getElementById('bottomVal');
+const topVal = document.getElementById('topVal');
+const leftVal = document.getElementById('leftVal');
+const rightVal = document.getElementById('rightVal');
+const fillMode = document.getElementById('fillMode');
+const boxListEl = document.getElementById('boxList');
+const savedBadge = document.getElementById('savedBadge');
+
+let img = null;
+let boxes = []; // {x,y,w,h} as FRACTIONS (0-1) of image width/height
+let drawing = false;
+let startXpx=0, startYpx=0;
+
+const STORAGE_KEY = 'imgCleanerDefaults_v1';
+
+function loadDefaultsIntoUI(){
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(!raw) return;
+  try{
+    const d = JSON.parse(raw);
+    bottomSlider.value = d.bottom||0; topSlider.value = d.top||0;
+    leftSlider.value = d.left||0; rightSlider.value = d.right||0;
+    fillMode.value = d.fillMode || 'white';
+    boxes = d.boxes || [];
+    bottomVal.textContent=bottomSlider.value+'%'; topVal.textContent=topSlider.value+'%';
+    leftVal.textContent=leftSlider.value+'%'; rightVal.textContent=rightSlider.value+'%';
+    savedBadge.style.display='inline-flex';
+    updateBoxList();
+  }catch(e){}
+}
+loadDefaultsIntoUI();
+
+dropZone.addEventListener('click', ()=> fileInput.click());
+dropZone.addEventListener('dragover', e=>{e.preventDefault(); dropZone.style.borderColor='var(--accent)';});
+dropZone.addEventListener('dragleave', ()=> dropZone.style.borderColor='var(--border)');
+dropZone.addEventListener('drop', e=>{
+  e.preventDefault(); dropZone.style.borderColor='var(--border)';
+  if(e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e=>{ if(e.target.files[0]) loadFile(e.target.files[0]); });
+
+function loadFile(file){
+  const reader = new FileReader();
+  reader.onload = ev=>{
+    const image = new Image();
+    image.onload = ()=>{
+      img = image;
+      placeholder.style.display='none';
+      canvas.style.display='block';
+      render();
+    };
+    image.src = ev.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+[bottomSlider, topSlider, leftSlider, rightSlider].forEach(s=>{
+  s.addEventListener('input', ()=>{
+    bottomVal.textContent = bottomSlider.value + '%';
+    topVal.textContent = topSlider.value + '%';
+    leftVal.textContent = leftSlider.value + '%';
+    rightVal.textContent = rightSlider.value + '%';
+    render();
+  });
+});
+
+function getCropFrac(){
+  return {
+    top: topSlider.value/100, bottom: bottomSlider.value/100,
+    left: leftSlider.value/100, right: rightSlider.value/100
+  };
+}
+
+function computeCropRect(imgW, imgH){
+  const f = getCropFrac();
+  const sx = imgW*f.left, sy = imgH*f.top;
+  const sw = Math.max(1, imgW - imgW*f.left - imgW*f.right);
+  const sh = Math.max(1, imgH - imgH*f.top - imgH*f.bottom);
+  return {sx,sy,sw,sh};
+}
+
+function applyFill(context, bx, by, bw, bh, mode){
+  if(mode==='white'){ context.fillStyle='#fff'; context.fillRect(bx,by,bw,bh); }
+  else if(mode==='black'){ context.fillStyle='#000'; context.fillRect(bx,by,bw,bh); }
+  else if(mode==='sample'){
+    const pad=4;
+    const sx=Math.max(0,bx-pad), sy=Math.max(0,by-pad), sw=bw+pad*2, sh=bh+pad*2;
+    let data;
+    try{ data = context.getImageData(sx,sy,sw,sh).data; }catch(e){ data=null; }
+    if(data){
+      let r=0,g=0,bl=0,c=0;
+      for(let i=0;i<data.length;i+=4*7){ r+=data[i]; g+=data[i+1]; bl+=data[i+2]; c++; }
+      r=Math.round(r/c); g=Math.round(g/c); bl=Math.round(bl/c);
+      context.fillStyle=`rgb(${r},${g},${bl})`; context.fillRect(bx,by,bw,bh);
+    } else { context.fillStyle='#fff'; context.fillRect(bx,by,bw,bh); }
+  } else if(mode==='blur'){
+    const mx=Math.max(0,bx-6), my=Math.max(0,by-6), mw=bw+12, mh=bh+12;
+    let region;
+    try{ region = context.getImageData(mx,my,mw,mh); }catch(e){ return; }
+    const tmp=document.createElement('canvas'); tmp.width=region.width; tmp.height=region.height;
+    tmp.getContext('2d').putImageData(region,0,0);
+    const small=document.createElement('canvas'); const factor=0.08;
+    small.width=Math.max(1,Math.round(tmp.width*factor)); small.height=Math.max(1,Math.round(tmp.height*factor));
+    small.getContext('2d').drawImage(tmp,0,0,small.width,small.height);
+    context.imageSmoothingEnabled=true;
+    context.drawImage(small,0,0,small.width,small.height,mx,my,tmp.width,tmp.height);
+  }
+}
+
+function render(){
+  if(!img) return;
+  const off=document.createElement('canvas');
+  off.width=img.naturalWidth; off.height=img.naturalHeight;
+  const offCtx=off.getContext('2d');
+  offCtx.drawImage(img,0,0);
+  boxes.forEach(b=>{
+    applyFill(offCtx, b.x*off.width, b.y*off.height, b.w*off.width, b.h*off.height, b.mode);
+  });
+  const rect = computeCropRect(img.naturalWidth, img.naturalHeight);
+  canvas.width=rect.sw; canvas.height=rect.sh;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(off, rect.sx, rect.sy, rect.sw, rect.sh, 0,0, rect.sw, rect.sh);
+  boxes.forEach(b=>{
+    const bx=b.x*off.width-rect.sx, by=b.y*off.height-rect.sy, bw=b.w*off.width, bh=b.h*off.height;
+    ctx.save(); ctx.strokeStyle='rgba(108,140,255,0.9)'; ctx.setLineDash([5,4]); ctx.lineWidth=1.5;
+    ctx.strokeRect(bx,by,bw,bh); ctx.restore();
+  });
+}
+
+canvas.addEventListener('mousedown', e=>{
+  if(!img) return; drawing=true;
+  const p=getCanvasPointPx(e); startXpx=p.x; startYpx=p.y;
+});
+canvas.addEventListener('mousemove', e=>{
+  if(!drawing || !img) return;
+  const p=getCanvasPointPx(e);
+  render();
+  const rect = computeCropRect(img.naturalWidth, img.naturalHeight);
+  ctx.save(); ctx.strokeStyle='#3ecf8e'; ctx.lineWidth=1.5; ctx.setLineDash([4,3]);
+  ctx.strokeRect(startXpx-rect.sx, startYpx-rect.sy, p.x-startXpx, p.y-startYpx);
+  ctx.restore();
+});
+window.addEventListener('mouseup', e=>{
+  if(!drawing || !img) return; drawing=false;
+  const p=getCanvasPointPx(e,true);
+  const x=Math.min(startXpx,p.x), y=Math.min(startYpx,p.y);
+  const w=Math.abs(p.x-startXpx), h=Math.abs(p.y-startYpx);
+  if(w>3 && h>3){
+    boxes.push({ x:x/img.naturalWidth, y:y/img.naturalHeight, w:w/img.naturalWidth, h:h/img.naturalHeight, mode:fillMode.value });
+    updateBoxList();
+  }
+  render();
+});
+function getCanvasPointPx(e, clamp){
+  const rectEl=canvas.getBoundingClientRect();
+  const scaleX=canvas.width/rectEl.width, scaleY=canvas.height/rectEl.height;
+  let cx=(e.clientX-rectEl.left)*scaleX, cy=(e.clientY-rectEl.top)*scaleY;
+  const rect=computeCropRect(img.naturalWidth, img.naturalHeight);
+  if(clamp){ cx=Math.max(0,Math.min(cx,rect.sw)); cy=Math.max(0,Math.min(cy,rect.sh)); }
+  return { x: cx+rect.sx, y: cy+rect.sy };
+}
+function updateBoxList(){
+  boxListEl.innerHTML='';
+  boxes.forEach((b,i)=>{
+    const div=document.createElement('div'); div.className='boxitem';
+    div.innerHTML=`<span>Box ${i+1} (${b.mode})</span>`;
+    const btn=document.createElement('button'); btn.textContent='✕';
+    btn.onclick=()=>{ boxes.splice(i,1); updateBoxList(); render(); };
+    div.appendChild(btn); boxListEl.appendChild(div);
+  });
+}
+document.getElementById('undoBox').onclick=()=>{ boxes.pop(); updateBoxList(); render(); };
+document.getElementById('clearBoxes').onclick=()=>{ boxes=[]; updateBoxList(); render(); };
+document.getElementById('resetBtn').onclick=()=>{
+  img=null; boxes=[];
+  bottomSlider.value=0; topSlider.value=0; leftSlider.value=0; rightSlider.value=0;
+  bottomVal.textContent='0%'; topVal.textContent='0%'; leftVal.textContent='0%'; rightVal.textContent='0%';
+  canvas.style.display='none'; placeholder.style.display='block'; fileInput.value='';
+  updateBoxList();
+};
+document.getElementById('saveDefaultBtn').onclick=()=>{
+  const settings = {
+    top:+topSlider.value, bottom:+bottomSlider.value, left:+leftSlider.value, right:+rightSlider.value,
+    fillMode: fillMode.value, boxes: boxes
+  };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  savedBadge.style.display='inline-flex';
+};
+
+/* ---------- BULK STAGE ---------- */
+const bulkInput = document.getElementById('bulkInput');
+const bulkDropZone = document.getElementById('bulkDropZone');
+const bulkGrid = document.getElementById('bulkGrid');
+const bulkInfo = document.getElementById('bulkInfo');
+const processBulkBtn = document.getElementById('processBulkBtn');
+const downloadZipBtn = document.getElementById('downloadZipBtn');
+const clearBulkBtn = document.getElementById('clearBulkBtn');
+
+let bulkFiles = []; // {file, name, imgEl, canvas}
+
+bulkDropZone.addEventListener('click', ()=> bulkInput.click());
+bulkDropZone.addEventListener('dragover', e=>{e.preventDefault(); bulkDropZone.style.borderColor='var(--accent)';});
+bulkDropZone.addEventListener('dragleave', ()=> bulkDropZone.style.borderColor='var(--border)');
+bulkDropZone.addEventListener('drop', e=>{
+  e.preventDefault(); bulkDropZone.style.borderColor='var(--border)';
+  handleBulkFiles(e.dataTransfer.files);
+});
+bulkInput.addEventListener('change', e=> handleBulkFiles(e.target.files));
+
+function handleBulkFiles(fileList){
+  bulkFiles = [];
+  bulkGrid.innerHTML='';
+  const files = Array.from(fileList);
+  bulkInfo.textContent = files.length + ' image(s) selected';
+  files.forEach(file=>{
+    const item = { file, name:file.name, imgEl:null, canvasEl:null };
+    bulkFiles.push(item);
+    const box = document.createElement('div');
+    box.className='bulk-item';
+    const c = document.createElement('canvas');
+    const nm = document.createElement('div'); nm.className='name'; nm.textContent=file.name;
+    box.appendChild(c); box.appendChild(nm);
+    bulkGrid.appendChild(box);
+    item.canvasEl = c;
+
+    const reader = new FileReader();
+    reader.onload = ev=>{
+      const image = new Image();
+      image.onload = ()=>{
+        item.imgEl = image;
+        const tctx = c.getContext('2d');
+        c.width = image.naturalWidth; c.height = image.naturalHeight;
+        tctx.drawImage(image,0,0);
+      };
+      image.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  downloadZipBtn.disabled = true;
+}
+
+function getSavedSettings(){
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(!raw){
+    return { top:0,bottom:0,left:0,right:0, fillMode:'white', boxes:[] };
+  }
+  try{ return JSON.parse(raw); }catch(e){ return { top:0,bottom:0,left:0,right:0, fillMode:'white', boxes:[] }; }
+}
+
+processBulkBtn.onclick = ()=>{
+  if(bulkFiles.length===0){ alert('Pehle images select karo!'); return; }
+  const settings = getSavedSettings();
+  if(!localStorage.getItem(STORAGE_KEY)){
+    alert('Koi default settings save nahi hui. Pehle "1️⃣ Setup Settings" tab me jaake settings set karo aur "Save as Default" dabao.');
+    return;
+  }
+  bulkFiles.forEach(item=>{
+    if(!item.imgEl) return;
+    const image = item.imgEl;
+    const off = document.createElement('canvas');
+    off.width = image.naturalWidth; off.height = image.naturalHeight;
+    const offCtx = off.getContext('2d');
+    offCtx.drawImage(image,0,0);
+    (settings.boxes||[]).forEach(b=>{
+      applyFill(offCtx, b.x*off.width, b.y*off.height, b.w*off.width, b.h*off.height, b.mode);
+    });
+    const f = { top:settings.top/100, bottom:settings.bottom/100, left:settings.left/100, right:settings.right/100 };
+    const sx = off.width*f.left, sy = off.height*f.top;
+    const sw = Math.max(1, off.width - off.width*f.left - off.width*f.right);
+    const sh = Math.max(1, off.height - off.height*f.top - off.height*f.bottom);
+
+    const c = item.canvasEl;
+    c.width = sw; c.height = sh;
+    const cctx = c.getContext('2d');
+    cctx.clearRect(0,0,sw,sh);
+    cctx.drawImage(off, sx, sy, sw, sh, 0,0, sw, sh);
+  });
+  downloadZipBtn.disabled = false;
+  bulkInfo.textContent = bulkFiles.length + ' image(s) processed ✓';
+};
+
+downloadZipBtn.onclick = async ()=>{
+  if(bulkFiles.length===0) return;
+  const zip = new JSZip();
+  bulkFiles.forEach(item=>{
+    const dataUrl = item.canvasEl.toDataURL('image/png');
+    const base64 = dataUrl.split(',')[1];
+    const cleanName = item.name.replace(/\.[^.]+$/, '') + '_clean.png';
+    zip.file(cleanName, base64, {base64:true});
+  });
+  const content = await zip.generateAsync({type:'blob'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(content);
+  link.download = 'cleaned-images.zip';
+  link.click();
+};
+
+clearBulkBtn.onclick = ()=>{
+  bulkFiles=[]; bulkGrid.innerHTML=''; bulkInfo.textContent='Koi image select nahi ki gayi';
+  bulkInput.value=''; downloadZipBtn.disabled=true;
+};
+</script>
+
+</body>
+</html>
